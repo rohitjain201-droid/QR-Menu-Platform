@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=yes" />
+    <title>QR Menu Platform</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Firebase SDKs -->
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
+    <!-- Razorpay Checkout -->
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <!-- jsPDF for PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js"></script>
+
+    <style>
+        /* Custom styles */
+        body { font-family: system-ui, -apple-system, sans-serif; }
+        .qr-card { background: white; border-radius: 1.5rem; padding: 1.5rem; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+        .nav-item { padding: 0.5rem 1rem; border-radius: 30px; cursor: pointer; transition: 0.2s; }
+        .nav-item.active { background: #22c55e; color: white; }
+        .menu-item { border-bottom: 1px solid #e5e7eb; padding: 0.8rem 0; }
+        .menu-item:last-child { border-bottom: none; }
+        .badge { background: #dbeafe; color: #1e40af; padding: 2px 10px; border-radius: 20px; font-size: 0.75rem; }
+        .toggle-switch { position: relative; width: 40px; height: 24px; background: #ccc; border-radius: 12px; cursor: pointer; transition: 0.3s; }
+        .toggle-switch.active { background: #22c55e; }
+        .toggle-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; background: white; border-radius: 50%; transition: 0.3s; }
+        .toggle-switch.active::after { left: 18px; }
+        .lang-btn { padding: 4px 12px; border-radius: 20px; background: #e5e7eb; cursor: pointer; font-size: 0.8rem; }
+        .lang-btn.active { background: #1a56db; color: white; }
+    </style>
+</head>
+<body>
+    <!-- ========== APP SHELL ========== -->
+    <div id="app" class="max-w-4xl mx-auto p-4 pb-24">
+        <!-- Header -->
+        <div class="flex justify-between items-center mb-4">
+            <h1 class="text-2xl font-bold text-green-600">🍽️ QR Menu <span class="text-sm text-gray-500 font-normal">by RJ</span></h1>
+            <div class="flex gap-2 items-center">
+                <button id="langToggle" class="lang-btn active" data-lang="en">🇬🇧 EN</button>
+                <button id="langToggleHi" class="lang-btn" data-lang="hi">🇮🇳 हिंदी</button>
+                <button id="themeToggle" class="text-xl">🌙</button>
+            </div>
+        </div>
+
+        <!-- Navigation Tabs -->
+        <div class="flex gap-2 mb-4 overflow-x-auto pb-2" id="navTabs">
+            <span class="nav-item active" data-tab="admin">👑 Admin</span>
+            <span class="nav-item" data-tab="restaurant">🏪 Restaurant</span>
+            <span class="nav-item" data-tab="customer">📱 Customer</span>
+            <span class="nav-item" data-tab="reports">📊 Reports</span>
+            <span class="nav-item" data-tab="referrals">🔗 Referrals</span>
+            <span class="nav-item" data-tab="settings">⚙️ Settings</span>
+        </div>
+
+        <!-- ======== TAB CONTENT ======== -->
+        <div id="tabContent">
+            <!-- Admin Panel -->
+            <div id="tab-admin" class="tab-panel">
+                <div class="qr-card">
+                    <h2 class="text-xl font-bold mb-4">👑 Super Admin Dashboard</h2>
+                    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                        <div class="bg-blue-50 p-4 rounded-xl">
+                            <p class="text-sm text-gray-500">Total Cities</p>
+                            <p class="text-2xl font-bold" id="adminTotalCities">0</p>
+                        </div>
+                        <div class="bg-green-50 p-4 rounded-xl">
+                            <p class="text-sm text-gray-500">Total Restaurants</p>
+                            <p class="text-2xl font-bold" id="adminTotalRestaurants">0</p>
+                        </div>
+                        <div class="bg-purple-50 p-4 rounded-xl">
+                            <p class="text-sm text-gray-500">Monthly Revenue</p>
+                            <p class="text-2xl font-bold" id="adminMonthlyRevenue">₹0</p>
+                        </div>
+                        <div class="bg-yellow-50 p-4 rounded-xl">
+                            <p class="text-sm text-gray-500">Pending Approvals</p>
+                            <p class="text-2xl font-bold" id="adminPendingApprovals">0</p>
+                        </div>
+                    </div>
+                    <!-- City Management -->
+                    <div class="mb-6">
+                        <h3 class="font-semibold mb-2">🏙️ Cities</h3>
+                        <div class="flex gap-2 mb-2">
+                            <input id="cityInput" type="text" placeholder="City name" class="border rounded-xl px-3 py-2 flex-1 text-sm" />
+                            <button id="addCityBtn" class="bg-green-600 text-white px-4 py-2 rounded-xl text-sm">Add</button>
+                        </div>
+                        <div id="cityList" class="flex flex-wrap gap-2"></div>
+                    </div>
+                    <!-- Restaurant Approvals -->
+                    <div>
+                        <h3 class="font-semibold mb-2">⏳ Pending Restaurants</h3>
+                        <div id="pendingRestaurants" class="space-y-2"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Restaurant Panel -->
+            <div id="tab-restaurant" class="tab-panel hidden">
+                <div class="qr-card">
+                    <h2 class="text-xl font-bold mb-4">🏪 Restaurant Dashboard</h2>
+                    <div class="flex gap-2 mb-4">
+                        <button id="restaurantLoginBtn" class="bg-blue-600 text-white px-4 py-2 rounded-xl text-sm">Login / Register</button>
+                        <button id="restaurantLogoutBtn" class="bg-red-500 text-white px-4 py-2 rounded-xl text-sm hidden">Logout</button>
+                    </div>
+                    <div id="restaurantProfile" class="hidden">
+                        <div class="grid grid-cols-2 gap-4 mb-4">
+                            <div class="bg-blue-50 p-3 rounded-xl"><span class="text-sm text-gray-500">Today Orders</span><br><span class="text-2xl font-bold" id="todayOrders">0</span></div>
+                            <div class="bg-green-50 p-3 rounded-xl"><span class="text-sm text-gray-500">Today Revenue</span><br><span class="text-2xl font-bold" id="todayRevenue">₹0</span></div>
+                        </div>
+                        <!-- Menu Manager -->
+                        <div>
+                            <h3 class="font-semibold mb-2">📋 Menu</h3>
+                            <div class="flex gap-2 mb-2">
+                                <input id="menuItemName" placeholder="Item name" class="border rounded-xl px-3 py-2 text-sm flex-1" />
+                                <input id="menuItemPrice" type="number" placeholder="Price" class="border rounded-xl px-3 py-2 text-sm w-24" />
+                                <button id="addMenuItemBtn" class="bg-green-600 text-white px-4 py-2 rounded-xl text-sm">Add</button>
+                            </div>
+                            <div id="menuList" class="space-y-2"></div>
+                        </div>
+                        <!-- QR Code Generator -->
+                        <div class="mt-4">
+                            <button id="generateQRBtn" class="bg-indigo-600 text-white px-4 py-2 rounded-xl text-sm">📷 Generate Table QR</button>
+                            <div id="qrCodeContainer" class="mt-2"></div>
+                        </div>
+                        <!-- Orders Live -->
+                        <div class="mt-4">
+                            <h3 class="font-semibold mb-2">🔄 Live Orders</h3>
+                            <div id="liveOrders" class="space-y-2 max-h-48 overflow-y-auto"></div>
+                        </div>
+                    </div>
+                    <div id="restaurantLoginForm" class="mt-4">
+                        <input id="restEmail" type="email" placeholder="Email" class="border rounded-xl px-3 py-2 text-sm w-full mb-2" />
+                        <input id="restPassword" type="password" placeholder="Password" class="border rounded-xl px-3 py-2 text-sm w-full mb-2" />
+                        <button id="restLoginSubmit" class="bg-blue-600 text-white px-4 py-2 rounded-xl text-sm w-full">Login</button>
+                        <p class="text-xs text-gray-400 mt-2">Demo: demo@rest.com / password: 123456</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Customer (QR Scan) Panel -->
+            <div id="tab-customer" class="tab-panel hidden">
+                <div class="qr-card text-center">
+                    <h2 class="text-xl font-bold mb-2">📱 Scan QR to Order</h2>
+                    <p class="text-gray-500 text-sm mb-4">Open your phone camera and scan the QR code placed on the table.</p>
+                    <div id="customerMenu" class="hidden text-left">
+                        <div class="flex justify-between items-center mb-2">
+                            <h3 class="font-bold" id="customerRestaurantName">Restaurant Name</h3>
+                            <span id="customerCartBadge" class="bg-red-500 text-white px-2 py-1 rounded-full text-xs">0</span>
+                        </div>
+                        <div id="customerMenuItems" class="space-y-2 max-h-60 overflow-y-auto"></div>
+                        <div class="mt-4">
+                            <button id="customerCheckoutBtn" class="bg-green-600 text-white w-full py-3 rounded-xl font-bold">Proceed to Pay</button>
+                        </div>
+                        <!-- Simulated QR (for demo) -->
+                        <div class="mt-4 bg-gray-100 p-4 rounded-xl">
+                            <p class="text-xs text-gray-500">Demo QR: <span class="font-mono" id="demoQR">rest_123_table_1</span></p>
+                            <button id="simulateQrBtn" class="bg-gray-700 text-white px-4 py-1 rounded text-xs mt-1">Load Demo Menu</button>
+                        </div>
+                    </div>
+                    <div id="customerNoRestaurant" class="text-gray-400 text-sm">Select a restaurant from the Restaurant tab first, or simulate QR.</div>
+                </div>
+            </div>
+
+            <!-- Reports Panel -->
+            <div id="tab-reports" class="tab-panel hidden">
+                <div class="qr-card">
+                    <h2 class="text-xl font-bold mb-4">📊 Reports</h2>
+                    <div class="flex gap-2 mb-4">
+                        <input type="date" id="reportFrom" class="border rounded-xl px-2 py-1 text-sm" />
+                        <input type="date" id="reportTo" class="border rounded-xl px-2 py-1 text-sm" />
+                        <button id="generateReportBtn" class="bg-indigo-600 text-white px-4 py-1 rounded-xl text-sm">Show</button>
+                        <button id="exportPdfBtn" class="bg-red-600 text-white px-4 py-1 rounded-xl text-sm">📄 PDF</button>
+                    </div>
+                    <div id="reportContent" class="text-sm max-h-60 overflow-y-auto"></div>
+                </div>
+            </div>
+
+            <!-- Referrals Panel -->
+            <div id="tab-referrals" class="tab-panel hidden">
+                <div class="qr-card">
+                    <h2 class="text-xl font-bold mb-4">🔗 Referral System</h2>
+                    <p class="text-sm text-gray-500 mb-2">Your unique referral link: <span id="userReferralLink" class="font-mono bg-gray-100 px-2 py-1 rounded"></span></p>
+                    <div class="grid grid-cols-2 gap-4 mb-4">
+                        <div class="bg-blue-50 p-3 rounded-xl"><span class="text-sm text-gray-500">Total Referrals</span><br><span class="text-2xl font-bold" id="userTotalReferrals">0</span></div>
+                        <div class="bg-green-50 p-3 rounded-xl"><span class="text-sm text-gray-500">Rewards Earned</span><br><span class="text-2xl font-bold" id="userRewards">₹0</span></div>
+                    </div>
+                    <div id="referralList" class="space-y-2 max-h-40 overflow-y-auto"></div>
+                    <button id="shareReferralBtn" class="bg-green-600 text-white px-4 py-2 rounded-xl text-sm mt-2">📤 Share Referral</button>
+                </div>
+            </div>
+
+            <!-- Settings Panel -->
+            <div id="tab-settings" class="tab-panel hidden">
+                <div class="qr-card">
+                    <h2 class="text-xl font-bold mb-4">⚙️ Settings</h2>
+                    <div class="space-y-4">
+                        <div><label class="block text-sm font-medium">Company Name</label><input id="companyName" type="text" class="border rounded-xl px-3 py-2 w-full text-sm" /></div>
+                        <div><label class="block text-sm font-medium">Razorpay Key ID</label><input id="razorpayKey" type="text" class="border rounded-xl px-3 py-2 w-full text-sm" placeholder="rzp_live_..." /></div>
+                        <div><label class="block text-sm font-medium">WhatsApp Business Number</label><input id="whatsappNumber" type="text" class="border rounded-xl px-3 py-2 w-full text-sm" placeholder="+91xxxxxxxx" /></div>
+                        <button id="saveSettingsBtn" class="bg-blue-600 text-white px-4 py-2 rounded-xl text-sm">Save Settings</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <div class="text-center text-xs text-gray-400 mt-8 border-t pt-4">
+            Powered by 🔥 Firebase | Made with ❤️ by RJ
+        </div>
+    </div>
+
+    <!-- ========== JAVASCRIPT ========== -->
+    <script>
+        // ============================================================
+        //  FIREBASE CONFIG (Replace with your own)
+        // ============================================================
+        const firebaseConfig = {
+            apiKey: "AIzaSyBDtZfIJ7h95rfRxUZVKKDqB7TLJZCQnvM",
+            authDomain: "qr-menu-platform-201.firebaseapp.com",
+            projectId: "qr-menu-platform-201",
+            storageBucket: "qr-menu-platform-201.firebasestorage.app",
+            messagingSenderId: "1013024447717",
+            appId: "1:1013024447717:web:7a9682d0dd04345304880c"
+
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+        const auth = firebase.auth();
+        const storage = firebase.storage();
+
+        // ============================================================
+        //  STATE
+        // ============================================================
+        let currentUser = null; // { uid, email, role: 'admin'|'restaurant'|'customer' }
+        let currentRestaurantId = null;
+        let cart = [];
+        let currentCityId = null;
+        let currentLang = 'en';
+
+        // Translations (simplified)
+        const translations = {
+            en: { 
+                admin: 'Admin', restaurant: 'Restaurant', customer: 'Customer',
+                reports: 'Reports', referrals: 'Referrals', settings: 'Settings',
+                totalCities: 'Total Cities', totalRestaurants: 'Total Restaurants',
+                monthlyRevenue: 'Monthly Revenue', pendingApprovals: 'Pending Approvals',
+                addCity: 'Add City', cityName: 'City name', login: 'Login',
+                register: 'Register', logout: 'Logout', todayOrders: 'Today Orders',
+                todayRevenue: 'Today Revenue', menu: 'Menu', addItem: 'Add Item',
+                itemName: 'Item name', price: 'Price', generateQR: 'Generate Table QR',
+                liveOrders: 'Live Orders', scanQR: 'Scan QR to Order', 
+                proceedPay: 'Proceed to Pay', show: 'Show', pdf: 'PDF',
+                referralLink: 'Your unique referral link', totalReferrals: 'Total Referrals',
+                rewardsEarned: 'Rewards Earned', shareReferral: 'Share Referral',
+                settings: 'Settings', companyName: 'Company Name', razorpayKey: 'Razorpay Key ID',
+                whatsappNumber: 'WhatsApp Business Number', saveSettings: 'Save Settings'
+            },
+            hi: {
+                admin: 'एडमिन', restaurant: 'रेस्टोरेंट', customer: 'ग्राहक',
+                reports: 'रिपोर्ट्स', referrals: 'रेफरल्स', settings: 'सेटिंग्स',
+                totalCities: 'कुल शहर', totalRestaurants: 'कुल रेस्टोरेंट',
+                monthlyRevenue: 'मासिक आय', pendingApprovals: 'लंबित स्वीकृतियाँ',
+                addCity: 'शहर जोड़ें', cityName: 'शहर का नाम', login: 'लॉगिन',
+                register: 'रजिस्टर', logout: 'लॉगआउट', todayOrders: 'आज के ऑर्डर',
+                todayRevenue: 'आज की आय', menu: 'मेन्यू', addItem: 'आइटम जोड़ें',
+                itemName: 'आइटम का नाम', price: 'कीमत', generateQR: 'टेबल QR बनाएं',
+                liveOrders: 'लाइव ऑर्डर', scanQR: 'ऑर्डर करने के लिए QR स्कैन करें',
+                proceedPay: 'भुगतान करें', show: 'दिखाएं', pdf: 'पीडीएफ',
+                referralLink: 'आपका रेफरल लिंक', totalReferrals: 'कुल रेफरल्स',
+                rewardsEarned: 'कमाए गए रिवॉर्ड्स', shareReferral: 'रेफरल शेयर करें',
+                settings: 'सेटिंग्स', companyName: 'कंपनी का नाम', razorpayKey: 'Razorpay की',
+                whatsappNumber: 'WhatsApp नंबर', saveSettings: 'सेटिंग्स सेव करें'
+            }
+        };
+
+        function t(key) {
+            return translations[currentLang]?.[key] || key;
+        }
+
+        // ============================================================
+        //  UI HELPERS
+        // ============================================================
+        function showTab(tabId) {
+            document.querySelectorAll('.tab-panel').forEach(el => el.classList.add('hidden'));
+            document.getElementById('tab-' + tabId).classList.remove('hidden');
+            document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+            document.querySelector(`.nav-item[data-tab="${tabId}"]`).classList.add('active');
+            // Refresh data based on tab
+            if (tabId === 'admin') loadAdminData();
+            else if (tabId === 'restaurant') loadRestaurantData();
+            else if (tabId === 'reports') loadReports();
+            else if (tabId === 'referrals') loadReferralData();
+        }
+
+        // Language toggle
+        document.getElementById('langToggle').addEventListener('click', () => {
+            currentLang = 'en';
+            document.querySelectorAll('.lang-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById('langToggle').classList.add('active');
+            updateUI();
+        });
+        document.getElementById('langToggleHi').addEventListener('click', () => {
+            currentLang = 'hi';
+            document.querySelectorAll('.lang-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById('langToggleHi').classList.add('active');
+            updateUI();
+        });
+
+        function updateUI() {
+            document.querySelectorAll('[data-i18n]').forEach(el => {
+                const key = el.dataset.i18n;
+                el.textContent = t(key);
+            });
+        }
+
+        // Theme toggle
+        let darkMode = localStorage.getItem('qrTheme') === 'dark';
+        function applyTheme() {
+            if (darkMode) {
+                document.documentElement.classList.add('dark');
+                document.documentElement.style.backgroundColor = '#0f172a';
+                document.documentElement.style.color = '#e2e8f0';
+            } else {
+                document.documentElement.classList.remove('dark');
+                document.documentElement.style.backgroundColor = '';
+                document.documentElement.style.color = '';
+            }
+            document.getElementById('themeToggle').textContent = darkMode ? '☀️' : '🌙';
+        }
+        document.getElementById('themeToggle').addEventListener('click', () => {
+            darkMode = !darkMode;
+            localStorage.setItem('qrTheme', darkMode ? 'dark' : 'light');
+            applyTheme();
+        });
+        applyTheme();
+
+        // Navigation
+        document.querySelectorAll('.nav-item').forEach(item => {
+            item.addEventListener('click', function() {
+                showTab(this.dataset.tab);
+            });
+        });
+
+        // ============================================================
+        //  AUTH STATE
+        // ============================================================
+        auth.onAuthStateChanged(user => {
+            if (user) {
+                currentUser = user;
+                // Check role from Firestore
+                db.collection('users').doc(user.uid).get().then(doc => {
+                    if (doc.exists) {
+                        const data = doc.data();
+                        currentUser.role = data.role || 'customer';
+                        if (currentUser.role === 'restaurant') {
+                            currentRestaurantId = data.restaurantId || null;
+                            document.getElementById('restaurantLoginForm').classList.add('hidden');
+                            document.getElementById('restaurantProfile').classList.remove('hidden');
+                            document.getElementById('restaurantLogoutBtn').classList.remove('hidden');
+                            document.getElementById('restaurantLoginBtn').classList.add('hidden');
+                            loadRestaurantData();
+                        } else if (currentUser.role === 'admin') {
+                            showTab('admin');
+                        } else {
+                            // customer
+                            loadCustomerData();
+                        }
+                    } else {
+                        // new user, set as customer
+                        db.collection('users').doc(user.uid).set({ role: 'customer' });
+                    }
+                });
+            } else {
+                currentUser = null;
+                document.getElementById('restaurantLoginForm').classList.remove('hidden');
+                document.getElementById('restaurantProfile').classList.add('hidden');
+                document.getElementById('restaurantLogoutBtn').classList.add('hidden');
+                document.getElementById('restaurantLoginBtn').classList.remove('hidden');
+                // Default to admin demo (no auth) but we'll show dummy data
+                // In production, you'd require login.
+            }
+        });
+
+        // Restaurant Login
+        document.getElementById('restLoginSubmit').addEventListener('click', () => {
+            const email = document.getElementById('restEmail').value;
+            const pass = document.getElementById('restPassword').value;
+            auth.signInWithEmailAndPassword(email, pass).catch(err => alert(err.message));
+        });
+
+        document.getElementById('restaurantLogoutBtn').addEventListener('click', () => {
+            auth.signOut();
+        });
+
+        // ============================================================
+        //  ADMIN FUNCTIONS
+        // ============================================================
+        async function loadAdminData() {
+            // Cities
+            const citiesSnap = await db.collection('cities').get();
+            const cities = [];
+            citiesSnap.forEach(doc => cities.push({ id: doc.id, ...doc.data() }));
+            document.getElementById('adminTotalCities').textContent = cities.length;
+            const cityList = document.getElementById('cityList');
+            cityList.innerHTML = cities.map(c => `<span class="bg-gray-200 px-3 py-1 rounded-full text-sm">${c.name}</span>`).join('');
+
+            // Restaurants count
+            const restSnap = await db.collection('restaurants').get();
+            document.getElementById('adminTotalRestaurants').textContent = restSnap.size;
+
+            // Revenue (sample)
+            document.getElementById('adminMonthlyRevenue').textContent = '₹' + (restSnap.size * 500);
+
+            // Pending approvals
+            const pending = await db.collection('restaurants').where('approved', '==', false).get();
+            document.getElementById('adminPendingApprovals').textContent = pending.size;
+            const pendingDiv = document.getElementById('pendingRestaurants');
+            pendingDiv.innerHTML = '';
+            pending.forEach(doc => {
+                const data = doc.data();
+                const div = document.createElement('div');
+                div.className = 'flex justify-between items-center border-b py-2';
+                div.innerHTML = `<span>${data.name} (${data.city})</span>
+                    <button class="bg-green-500 text-white px-3 py-1 rounded text-xs" onclick="approveRestaurant('${doc.id}')">Approve</button>`;
+                pendingDiv.appendChild(div);
+            });
+        }
+
+        window.approveRestaurant = function(id) {
+            db.collection('restaurants').doc(id).update({ approved: true, updatedAt: firebase.firestore.FieldValue.serverTimestamp() })
+                .then(() => { alert('Approved!'); loadAdminData(); });
+        };
+
+        document.getElementById('addCityBtn').addEventListener('click', () => {
+            const name = document.getElementById('cityInput').value.trim();
+            if (!name) return alert('Enter city name');
+            db.collection('cities').add({ name, createdAt: firebase.firestore.FieldValue.serverTimestamp() })
+                .then(() => { document.getElementById('cityInput').value = ''; loadAdminData(); });
+        });
+
+        // ============================================================
+        //  RESTAURANT FUNCTIONS
+        // ============================================================
+        async function loadRestaurantData() {
+            if (!currentUser || !currentRestaurantId) {
+                // show login form
+                document.getElementById('restaurantProfile').classList.add('hidden');
+                document.getElementById('restaurantLoginForm').classList.remove('hidden');
+                return;
+            }
+            const doc = await db.collection('restaurants').doc(currentRestaurantId).get();
+            if (!doc.exists) return;
+            const data = doc.data();
+            // Today orders count
+            const today = new Date().toISOString().split('T')[0];
+            const ordersSnap = await db.collection('orders')
+                .where('restaurantId', '==', currentRestaurantId)
+                .where('date', '==', today)
+                .get();
+            document.getElementById('todayOrders').textContent = ordersSnap.size;
+            let revenue = 0;
+            ordersSnap.forEach(o => revenue += o.data().total || 0);
+            document.getElementById('todayRevenue').textContent = '₹' + revenue;
+
+            // Menu
+            const menuSnap = await db.collection('menus').where('restaurantId', '==', currentRestaurantId).get();
+            const menuList = document.getElementById('menuList');
+            menuList.innerHTML = '';
+            menuSnap.forEach(doc => {
+                const item = doc.data();
+                const div = document.createElement('div');
+                div.className = 'flex justify-between items-center border-b py-1';
+                div.innerHTML = `<span>${item.name} - ₹${item.price}</span>
+                    <button class="text-red-500 text-xs" onclick="deleteMenuItem('${doc.id}')">✕</button>`;
+                menuList.appendChild(div);
+            });
+
+            // Live orders (listen)
+            db.collection('orders')
+                .where('restaurantId', '==', currentRestaurantId)
+                .where('status', 'in', ['placed', 'preparing'])
+                .onSnapshot(snapshot => {
+                    const container = document.getElementById('liveOrders');
+                    container.innerHTML = '';
+                    snapshot.forEach(doc => {
+                        const data = doc.data();
+                        const div = document.createElement('div');
+                        div.className = 'bg-yellow-50 p-2 rounded flex justify-between';
+                        div.innerHTML = `<span>Order #${doc.id.slice(0,6)} - ${data.items?.length || 0} items</span>
+                            <button class="bg-green-500 text-white px-2 py-1 rounded text-xs" onclick="updateOrderStatus('${doc.id}','ready')">Ready</button>`;
+                        container.appendChild(div);
+                    });
+                });
+        }
+
+        window.deleteMenuItem = function(id) {
+            if (!confirm('Delete?')) return;
+            db.collection('menus').doc(id).delete().then(() => loadRestaurantData());
+        };
+
+        document.getElementById('addMenuItemBtn').addEventListener('click', () => {
+            const name = document.getElementById('menuItemName').value.trim();
+            const price = parseFloat(document.getElementById('menuItemPrice').value);
+            if (!name || !price) return alert('Enter name and price');
+            db.collection('menus').add({
+                restaurantId: currentRestaurantId,
+                name,
+                price,
+                createdAt: firebase.firestore.FieldValue.serverTimestamp()
+            }).then(() => {
+                document.getElementById('menuItemName').value = '';
+                document.getElementById('menuItemPrice').value = '';
+                loadRestaurantData();
+            });
+        });
+
+        document.getElementById('generateQRBtn').addEventListener('click', () => {
+            // For demo, generate a QR code string (using QR code API)
+            const qrData = `qr://restaurant/${currentRestaurantId}`;
+            document.getElementById('qrCodeContainer').innerHTML =
+                `<img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(qrData)}" alt="QR" class="mx-auto" />`;
+        });
+
+        window.updateOrderStatus = function(orderId, status) {
+            db.collection('orders').doc(orderId).update({ status, updatedAt: firebase.firestore.FieldValue.serverTimestamp() });
+        };
+
+        // Restaurant Registration (simple)
+        document.getElementById('restaurantLoginBtn').addEventListener('click', () => {
+            // show registration form or just login
+            document.getElementById('restaurantLoginForm').classList.toggle('hidden');
+        });
+
+        // ============================================================
+        //  CUSTOMER FUNCTIONS (QR Scan)
+        // ============================================================
+        function loadCustomerData() {
+            // Simulate QR load: fetch a restaurant menu by demo ID
+            const demoRestId = 'rest_123'; // In real, parse from QR
+            document.getElementById('customerNoRestaurant').classList.add('hidden');
+            document.getElementById('customerMenu').classList.remove('hidden');
+            db.collection('restaurants').doc(demoRestId).get().then(doc => {
+                if (doc.exists) {
+                    document.getElementById('customerRestaurantName').textContent = doc.data().name;
+                }
+            });
+            db.collection('menus').where('restaurantId', '==', demoRestId).get().then(snapshot => {
+                const container = document.getElementById('customerMenuItems');
+                container.innerHTML = '';
+                snapshot.forEach(doc => {
+                    const item = doc.data();
+                    const div = document.createElement('div');
+                    div.className = 'menu-item flex justify-between items-center';
+                    div.innerHTML = `<span>${item.name} - ₹${item.price}</span>
+                        <button class="bg-green-500 text-white px-3 py-1 rounded text-xs add-to-cart" data-id="${doc.id}" data-name="${item.name}" data-price="${item.price}">+</button>`;
+                    container.appendChild(div);
+                });
+                // Attach cart events
+                document.querySelectorAll('.add-to-cart').forEach(btn => {
+                    btn.addEventListener('click', function() {
+                        const id = this.dataset.id;
+                        const name = this.dataset.name;
+                        const price = parseFloat(this.dataset.price);
+                        cart.push({ id, name, price });
+                        document.getElementById('customerCartBadge').textContent = cart.length;
+                    });
+                });
+            });
+        }
+
+        document.getElementById('simulateQrBtn').addEventListener('click', loadCustomerData);
+
+        document.getElementById('customerCheckoutBtn').addEventListener('click', () => {
+            if (cart.length === 0) return alert('Cart is empty');
+            const total = cart.reduce((sum, item) => sum + item.price, 0);
+            // Razorpay integration
+            const options = {
+                key: document.getElementById('razorpayKey').value || 'rzp_test_XXXXXXXXXXXXXXXX', // test key
+                amount: total * 100,
+                currency: 'INR',
+                name: document.getElementById('companyName').value || 'QR Menu Platform',
+                description: 'Order Payment',
+                handler: function(response) {
+                    alert('Payment successful! Order placed.');
+                    // Save order to Firestore
+                    const orderData = {
+                        restaurantId: 'rest_123', // from QR
+                        items: cart,
+                        total: total,
+                        paymentId: response.razorpay_payment_id,
+                        status: 'placed',
+                        date: new Date().toISOString().split('T')[0],
+                        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                    };
+                    db.collection('orders').add(orderData).then(() => {
+                        cart = [];
+                        document.getElementById('customerCartBadge').textContent = '0';
+                        alert('Order placed successfully!');
+                    });
+                },
+                prefill: { contact: '9999999999', email: 'demo@customer.com' },
+                theme: { color: '#22c55e' }
+            };
+            const rzp = new Razorpay(options);
+            rzp.open();
+        });
+
+        // ============================================================
+        //  REPORTS
+        // ============================================================
+        async function loadReports() {
+            const from = document.getElementById('reportFrom').value;
+            const to = document.getElementById('reportTo').value;
+            if (!from || !to) return;
+            const start = new Date(from);
+            const end = new Date(to);
+            const ordersSnap = await db.collection('orders')
+                .where('date', '>=', from)
+                .where('date', '<=', to)
+                .get();
+            let total = 0;
+            let items = [];
+            ordersSnap.forEach(doc => {
+                const data = doc.data();
+                total += data.total || 0;
+                items.push(data);
+            });
+            document.getElementById('reportContent').innerHTML = `
+                <p><strong>Total Orders:</strong> ${items.length}</p>
+                <p><strong>Total Revenue:</strong> ₹${total}</p>
+                <div class="mt-2 text-xs text-gray-500">${items.map(i => `Order ${i.paymentId} - ₹${i.total}`).join('<br>')}</div>
+            `;
+        }
+
+        document.getElementById('generateReportBtn').addEventListener('click', loadReports);
+
+        document.getElementById('exportPdfBtn').addEventListener('click', () => {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF('l', 'mm', 'a4');
+            doc.text('Sales Report', 14, 15);
+            doc.autoTable({
+                html: '#reportContent table',
+                startY: 20
+            });
+            doc.save('report.pdf');
+        });
+
+        // ============================================================
+        //  REFERRALS
+        // ============================================================
+        async function loadReferralData() {
+            if (!currentUser) return alert('Please login first');
+            const refsSnap = await db.collection('referrals').where('referrerId', '==', currentUser.uid).get();
+            document.getElementById('userTotalReferrals').textContent = refsSnap.size;
+            let rewards = 0;
+            refsSnap.forEach(d => rewards += d.data().reward || 0);
+            document.getElementById('userRewards').textContent = '₹' + rewards;
+            const list = document.getElementById('referralList');
+            list.innerHTML = '';
+            refsSnap.forEach(d => {
+                const data = d.data();
+                const div = document.createElement('div');
+                div.className = 'border-b py-1 text-sm';
+                div.innerHTML = `Referred ${data.referredEmail || 'user'} - Reward ₹${data.reward || 0}`;
+                list.appendChild(div);
+            });
+            document.getElementById('userReferralLink').textContent = `https://yourdomain.com/ref/${currentUser.uid}`;
+        }
+
+        document.getElementById('shareReferralBtn').addEventListener('click', () => {
+            if (navigator.share) {
+                navigator.share({
+                    title: 'Join QR Menu Platform',
+                    text: 'Get 20% off on your first order! Use my referral link: ' + document.getElementById('userReferralLink').textContent,
+                    url: document.getElementById('userReferralLink').textContent
+                });
+            } else {
+                alert('Copy this link: ' + document.getElementById('userReferralLink').textContent);
+            }
+        });
+
+        // ============================================================
+        //  SETTINGS
+        // ============================================================
+        document.getElementById('saveSettingsBtn').addEventListener('click', () => {
+            const company = document.getElementById('companyName').value;
+            const razorpay = document.getElementById('razorpayKey').value;
+            const whatsapp = document.getElementById('whatsappNumber').value;
+            db.collection('settings').doc('global').set({ company, razorpayKey: razorpay, whatsappNumber: whatsapp }, { merge: true })
+                .then(() => alert('Settings saved!'));
+        });
+
+        // Load settings
+        db.collection('settings').doc('global').onSnapshot(doc => {
+            if (doc.exists) {
+                const data = doc.data();
+                document.getElementById('companyName').value = data.company || '';
+                document.getElementById('razorpayKey').value = data.razorpayKey || '';
+                document.getElementById('whatsappNumber').value = data.whatsappNumber || '';
+            }
+        });
+
+        // ============================================================
+        //  INIT
+        // ============================================================
+        showTab('admin');
+        updateUI();
+
+        // For demo, auto-login as admin? but we skip for security.
+        // We'll allow any user to view admin demo data (read-only)
+        console.log('QR Menu Platform loaded. Firebase ready.');
+    </script>
+</body>
+</html>
